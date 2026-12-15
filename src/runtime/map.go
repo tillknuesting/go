@@ -159,8 +159,7 @@ func mapIterStart(t *abi.MapType, m *maps.Map, it *maps.Iter) {
 		racereadpc(unsafe.Pointer(m), callerpc, abi.FuncPCABIInternal(mapIterStart))
 	}
 
-	it.Init(t, m)
-	it.Next()
+	it.Start(t, m)
 }
 
 // mapIterNext performs the next step of iteration. Afterwards, the next
