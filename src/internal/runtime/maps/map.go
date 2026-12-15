@@ -8,6 +8,7 @@ package maps
 import (
 	"internal/abi"
 	"internal/goarch"
+	"internal/goexperiment"
 	"internal/runtime/math"
 	"internal/runtime/sys"
 	"unsafe"
@@ -275,12 +276,35 @@ func depthToShift(depth uint8) uint8 {
 	return 64 - depth
 }
 
+// smallMapStrStr fuses a Map header and its initial 8-slot group into a single
+// heap allocation (312 bytes -> 320B size class vs 48B + 288B = 336B in 2 allocs)
+// for map[string]string when !goexperiment.MapSplitGroup.
+type smallMapStrStr struct {
+	m     Map
+	ctrls ctrlGroup
+	slots [abi.MapGroupSlots]struct {
+		k string
+		v string
+	}
+}
+
 // If m is non-nil, it should be used rather than allocating.
 //
 // maxAlloc should be runtime.maxAlloc.
 //
 // TODO(prattmic): Put maxAlloc somewhere accessible.
 func NewMap(mt *abi.MapType, hint uintptr, m *Map, maxAlloc uintptr) *Map {
+	if !goexperiment.MapSplitGroup && m == nil && hint <= abi.MapGroupSlots &&
+		mt.Key.Kind() == abi.String && mt.Elem.Kind() == abi.String &&
+		mt.GroupSize == unsafe.Sizeof(smallMapStrStr{})-unsafe.Sizeof(Map{}) &&
+		mt.KeysOff == 8 && mt.KeyStride == 32 && mt.ElemsOff == 24 && mt.ElemStride == 32 {
+		sm := new(smallMapStrStr)
+		sm.m.seed = uintptr(rand())
+		sm.m.dirPtr = unsafe.Pointer(&sm.ctrls)
+		sm.ctrls = ctrlGroup(bitsetEmpty)
+		return &sm.m
+	}
+
 	if m == nil {
 		m = new(Map)
 	}
