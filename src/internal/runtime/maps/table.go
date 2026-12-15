@@ -756,10 +756,9 @@ func (it *Iter) Start(typ *abi.MapType, m *Map) {
 		return
 	}
 
-	r := rand()
 	if m.dirLen <= 0 && !goarch.BigEndian {
 		it.m = m
-		it.entryOffset = r
+		it.entryOffset = 0
 		it.globalDepth = m.globalDepth
 		it.dirIdx = -1
 		it.group = groupReference{data: m.dirPtr}
@@ -772,10 +771,8 @@ func (it *Iter) Start(typ *abi.MapType, m *Map) {
 			it.elem = nil
 			return
 		}
-		rotBits := (r & (abi.MapGroupSlots - 1)) << 3
-		rot := (full >> (rotBits & 63)) | (full << ((-rotBits) & 63))
-		step := uint64(sys.TrailingZeros64(rot) >> 3)
-		k := uintptr((step + r) & (abi.MapGroupSlots - 1))
+		step := uint64(sys.TrailingZeros64(full) >> 3)
+		k := uintptr(step)
 		it.entryIdx = step + 1
 
 		key := it.group.key(typ, k)
@@ -792,6 +789,8 @@ func (it *Iter) Start(typ *abi.MapType, m *Map) {
 		it.elem = elem
 		return
 	}
+
+	r := rand()
 
 	dirIdx := 0
 	var groupSmall groupReference
@@ -965,8 +964,11 @@ func (it *Iter) Next() {
 		// Map was small at Init.
 		if !goarch.BigEndian && it.entryIdx < abi.MapGroupSlots {
 			full := (^uint64(*it.group.ctrls())) & bitsetMSB
-			rotBits := (it.entryOffset & (abi.MapGroupSlots - 1)) << 3
-			rot := (full >> (rotBits & 63)) | (full << ((-rotBits) & 63))
+			rot := full
+			if it.entryOffset != 0 {
+				rotBits := (it.entryOffset & (abi.MapGroupSlots - 1)) << 3
+				rot = (full >> (rotBits & 63)) | (full << ((-rotBits) & 63))
+			}
 			for it.entryIdx < abi.MapGroupSlots {
 				rem := rot >> ((it.entryIdx & 7) << 3)
 				if rem == 0 {
